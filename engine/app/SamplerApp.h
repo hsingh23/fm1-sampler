@@ -38,6 +38,9 @@ public:
 
     void onMidi(const uint8_t* msg, size_t n);
     void extNote(int note, int vel, bool down);   // another keyboard (Xkey, FM-1 on stock firmware over Bluetooth): the note as sent, with its velocity, on the selected track
+    // Sampler on/off for the other keyboards: off = their notes only go to the FM-1 (pass-through), the sampler stays silent. Loops keep playing.
+    void setExtSampler(bool on);
+    bool extSampler() const { return extSampler_; }
     void onSysex(const uint8_t* msg, size_t n);
     void tick(uint32_t nowMs);                    // ~30 Hz
 
@@ -168,6 +171,7 @@ private:
     int knobMsb_ = 0;
     int heldNote_[128];
     int keyNotes_[128][3] = {}; int keyCount_[128] = {};
+    bool extSampler_ = true; bool extHeld_[128] = {};   // notes of the other keyboards that sound now
     bool fwDirty_ = true; uint32_t lenAt_ = 0;
     uint32_t held_ = 0;
     ScaleState scale_;

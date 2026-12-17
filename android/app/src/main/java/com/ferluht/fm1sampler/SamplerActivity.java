@@ -24,6 +24,7 @@ public class SamplerActivity extends Activity {
         backend = Backend.get(this);
         backend.onFileRequest = this::pickFile;
         backend.start();
+        LinkService.start(this);   // keeps the keyboard link and the sampler alive when the app goes to the background
         SamplerView v = new SamplerView(this, backend.engine, 0, 0);
         setContentView(v);
         hideSystemBars();

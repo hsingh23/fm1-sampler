@@ -45,6 +45,11 @@ int main() {
         CHECK(soft > 0.0005 && loud > soft * 1.5, "external keyboard: velocity reaches the sampler (soft %.4f, loud %.4f)", soft, loud);
         app.extNote(62, 100, true); run(0.4); app.extNote(62, 0, true); run(5.0);   // note on with velocity 0 = note off
         CHECK(app.status().voiceN[0] == 0, "external keyboard: note on velocity 0 releases (%d voices)", app.status().voiceN[0]);
+        app.extNote(64, 100, true); run(0.2); app.setExtSampler(false); run(5.0);
+        CHECK(app.status().voiceN[0] == 0, "sampler off: a held keyboard note is released (%d voices)", app.status().voiceN[0]);
+        { size_t m = all.size(); app.extNote(60, 120, true); run(0.6); app.extNote(60, 0, false); run(0.3);
+          CHECK(rmsFrom(m) < 0.0005, "sampler off: keyboard notes stay silent (rms %.5f)", rmsFrom(m)); }
+        app.setExtSampler(true); CHECK(ext(100) > 0.002, "sampler back on: keyboard notes sound again");
     }
     // LFO on each target
     btn(SamplerApp::LFO);

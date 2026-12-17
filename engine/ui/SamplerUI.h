@@ -39,6 +39,7 @@ private:
     void deck(Rect r);
     void icon(int kind, float cx, float cy, uint32_t c);
     void setLight(bool on);
+    void setExtSampler(bool on);   // the keyboard icon of the deck, remembered in <data dir>/keys_sampler
     void cassette(Rect r);
     void sampleView(Rect r);
     void pageView(Rect r);   // the schematic of the active page in the place of the sample
@@ -66,6 +67,7 @@ private:
     Rect sheetList_{0, 0, 0, 0};
     uint32_t clearArmed_ = 0;
     float dragY_ = 0, dragV_ = 0;
+    float pageDragX_ = 0, pageDragY_ = 0;   // swipe over the tape loop: the point where the last page step happened
     static constexpr int kHist = 118;   // the mixer picture: the last four seconds of the active channel (its level, the sidechain source, the gain it is pulled down to)
     float hOwn_[kHist] = {}, hSrc_[kHist] = {}, hGain_[kHist] = {}; int hPos_ = 0, hTrack_ = -1; uint32_t hAt_ = 0;
 };

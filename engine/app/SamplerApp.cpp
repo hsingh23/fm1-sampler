@@ -405,7 +405,18 @@ std::vector<float> SamplerApp::peaks(int t, int bins) {
 
 // ---- input ----
 void SamplerApp::extNote(int note, int vel, bool down) {   // no octave shift, no chords: the keyboard has its own; KIT pads stay note - 60
-    playNote(note, down && vel > 0, std::clamp(vel, 1, 127));
+    if (note < 0 || note > 127) return;
+    const bool on = down && vel > 0;
+    if (on && !extSampler_) return;                        // sampler off: the FM-1 plays alone
+    if (!on && !extHeld_[note]) return;                    // a release of a note that never sounded here (sampler was off)
+    extHeld_[note] = on;
+    playNote(note, on, std::clamp(vel, 1, 127));
+}
+void SamplerApp::setExtSampler(bool on) {
+    if (on == extSampler_) return;
+    extSampler_ = on;
+    if (!on) for (int n = 0; n < 128; n++) if (extHeld_[n]) { extHeld_[n] = false; playNote(n, false); }   // nothing hangs
+    say(on ? "SAMPLER ON: KEYBOARDS PLAY THE SAMPLER" : "SAMPLER OFF: KEYBOARDS PLAY THE FM-1 ONLY");
 }
 void SamplerApp::onMidi(const uint8_t* m, size_t n) {
     if (n < 3) return;

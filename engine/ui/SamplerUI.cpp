@@ -23,6 +23,13 @@ SamplerUI::SamplerUI(SamplerApp& app) : app_(app) {
     FILE* f = fopen((app_.session().dataDir() + "/theme").c_str(), "r");   // the chosen theme survives restarts; light is the default
     if (f) { char c = 0; if (fread(&c, 1, 1, f) == 1) theme::apply(c != 'd'); fclose(f); }
     syncColors();
+    FILE* k = fopen((app_.session().dataDir() + "/keys_sampler").c_str(), "r");   // sampler on/off for the other keyboards: on by default
+    if (k) { char c = 0; if (fread(&c, 1, 1, k) == 1 && c == '0') app_.setExtSampler(false); fclose(k); }
+}
+void SamplerUI::setExtSampler(bool on) {
+    app_.setExtSampler(on);
+    FILE* f = fopen((app_.session().dataDir() + "/keys_sampler").c_str(), "w");
+    if (f) { fputc(on ? '1' : '0', f); fclose(f); }
 }
 void SamplerUI::setLight(bool on) {
     theme::apply(on); syncColors();
@@ -537,6 +544,11 @@ void SamplerUI::icon(int kind, float cx, float cy, uint32_t c) {
         break; }
     case 6: rrect({cx - 10, cy - 8.7f, 7.3f, 5}, 0, c); rrect({cx - 10, cy - 4.7f, 20, 14}, 0, c); break;   // folder: a file from the disk
     case 7: rrect({cx - 10, cy - 9.3f, 20, 3.4f}, 0, c); rrect({cx - 10, cy - 1.7f, 20, 3.4f}, 0, c); rrect({cx - 10, cy + 6, 13.3f, 3.4f}, 0, c); break;   // project
+    case 8:     // keyboard (the Xkey / FM-1 keys play the sampler): three white keys with two black keys between them
+        rrect({cx - 10, cy - 9.3f, 20, 18.6f}, 0, c);
+        rrect({cx - 8, cy - 7.3f, 4.6f, 14.6f}, 0, kBg); rrect({cx - 2.3f, cy - 7.3f, 4.6f, 14.6f}, 0, kBg); rrect({cx + 3.4f, cy - 7.3f, 4.6f, 14.6f}, 0, kBg);
+        rrect({cx - 4.6f, cy - 7.3f, 3.4f, 8.6f}, 0, c); rrect({cx + 1.2f, cy - 7.3f, 3.4f, 8.6f}, 0, c);
+        break;
     }
 }
 
@@ -563,6 +575,16 @@ void SamplerUI::deck(Rect r) {
         text(M, 66, 12, !ts.empty() ? kOrange : kDim, !ts.empty() ? fit(ts, mx - M - 20, 12) : hasLoop || st_.freeRecording ? std::string(cnt) : "No loop", 0, true);
     }
     cassette({M - 4, 86, 292, 150});
+    {   // swipe over the tape loop = scrub through the pages: every 44 px right / down is the next page, left / up the previous one
+        auto step = [this](int d) { int i = 0; for (int k = 0; k < 10; k++) if (kTabs[k] == app_.page()) i = k; app_.gotoPage(kTabs[(i + d + 10) % 10]); };
+        hit({M - 4, 80, 300, 150}, [this](float x, float y) { pageDragX_ = x; pageDragY_ = y; },
+            [this, step](float x, float y) {
+                const float dx = x - pageDragX_, dy = y - pageDragY_, d = std::fabs(dx) >= std::fabs(dy) ? dx : dy;
+                if (std::fabs(d) < 44) return;
+                step(d > 0 ? 1 : -1);
+                pageDragX_ = x; pageDragY_ = y;   // keep going: each further 44 px is one more page
+            });
+    }
     // transport: play, stop, record / overdub, clear the loop of this track; the active one is orange and underlined
     const float ty = 248;
     for (int i = 0; i < 4; i++) {
@@ -572,6 +594,12 @@ void SamplerUI::deck(Rect r) {
         if (on) rrect({cx - 12, ty + 17, 24, 2.7f}, 0, kOrange);
         if (i == 2 && armed && (now_ / 400) % 2 == 0) rrect({cx - 12, ty + 17, 24, 2.7f}, 0, kOrange);
         tap({cx - 32, ty - 28, 64, 58}, [this, i] { if (i == 0) app_.transportSet(true); else if (i == 1) app_.transportSet(false); else if (i == 2) app_.loopRecord(); else app_.loopClearTrack(); });
+    }
+    {   // sampler on/off for the other keyboards (Xkey, FM-1 over Bluetooth): ink = they play the sampler, dim + slash = the FM-1 plays alone
+        const float cx = M + 20 + 4 * 64; const bool on = app_.extSampler();
+        icon(8, cx, ty, on ? kPaper : kDim);
+        if (!on) line(cx - 13, ty + 13, cx + 13, ty - 13, kOrange, 2.7f);
+        tap({cx - 28, ty - 28, 50, 58}, [this, on] { setExtSampler(!on); });
     }
     // tools in the middle: theme, microphone, file from disk, project
     const uint32_t micCol = mic == 1 || mic == 2 ? kOrange : kPaper;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40-tape (2026-12-16)
+- Sampler on/off for the other keyboards: the keyboard icon in the deck's transport row. Off (dimmed, orange slash) = the Xkey and
+  the FM-1's keys only play the FM-1; notes that sound are released. Remembered across restarts. Loops keep playing.
+- Swipe over the tape loop to scrub through the pages (SAMPLE, FX, ENV, LFO, ...): every ~44 units right / down is the next page.
+- Keeps running in the background: a foreground service ("Tape is running" notification with Quit) holds the Xkey → FM-1 link,
+  Bluetooth and the sampler when the app is left or swiped away.
+
 ## 0.39-tape (2026-12-16)
 - The app is called Tape, with its own icon: the deck's tape loop (big and small wheel, orange splice) as an adaptive icon, with a
   monochrome layer for themed icons.
