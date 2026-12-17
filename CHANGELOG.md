@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.38-xkey (2026-12-16)
+- USB MIDI keyboards (e.g. CME Xkey 37) play the selected track, with velocity.
+- The app connects to the FM-1 over Bluetooth MIDI itself (asks for the Nearby devices permission) and passes the keyboard's notes,
+  CC and pitch bend through to it, so the FM-1's own synth (stock V16 firmware) plays along. Notes from the FM-1's keys play the
+  sampler too.
+- Rescans for the FM-1 while the app is open and reconnects after it drops.
+- targetSdk 31. Debug builds are signed with a different key than the v0.37 release: uninstall v0.37 first.
+- Build: Gradle 8.9 wrapper added; build with JDK 17 (`JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleDebug`).
+- `tools/midi_probe.py`: list a MIDI device's ports from a Mac, ping it with the FM1-DAW PING and print what it sends.

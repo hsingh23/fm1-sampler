@@ -153,6 +153,11 @@ FN(void, midiIn)(JNIEnv* env, jclass, jlong h, jbyteArray a, jint off, jint n) {
     }
     env->ReleaseByteArrayElements(a, d, JNI_ABORT);
 }
+FN(void, extNote)(JNIEnv*, jclass, jlong h, jint note, jint vel, jboolean down) {
+    auto& e = *E(h);
+    std::lock_guard<std::mutex> l(e.surfaceMtx);
+    e.app->extNote(note, vel, down);
+}
 FN(jbyteArray, tick)(JNIEnv* env, jclass, jlong h, jlong nowMs) {
     auto& e = *E(h);
     std::lock_guard<std::mutex> l(e.surfaceMtx);

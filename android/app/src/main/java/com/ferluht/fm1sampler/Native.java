@@ -11,6 +11,8 @@ public final class Native {
     public static native boolean audioDead(long h);
     public static native int xruns(long h);
     public static native void midiIn(long h, byte[] data, int off, int n);
+    /** A note from another keyboard (Xkey, FM-1 over Bluetooth): plays the selected track with its velocity. */
+    public static native void extNote(long h, int note, int velocity, boolean down);
     public static native byte[] tick(long h, long nowMs);
     public static native boolean wantFile(long h);
     public static native void importFile(long h, String path);

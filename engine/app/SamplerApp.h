@@ -37,6 +37,7 @@ public:
     SamplerApp(Session& s, Send send);
 
     void onMidi(const uint8_t* msg, size_t n);
+    void extNote(int note, int vel, bool down);   // another keyboard (Xkey, FM-1 on stock firmware over Bluetooth): the note as sent, with its velocity, on the selected track
     void onSysex(const uint8_t* msg, size_t n);
     void tick(uint32_t nowMs);                    // ~30 Hz
 
@@ -105,7 +106,7 @@ public:
     static const char* scaleName(int i);
     static bool inScale(int scale, int pitchClass);   // pitch class relative to the root: does it belong to the scale (OFF: only the root)
     static const char* noteName(int r);
-    void playNote(int note, bool down);
+    void playNote(int note, bool down, int vel = 100);
     void keyEvent(int rawNote, bool down);        // FM-1 key: chromatic note from the firmware
     bool linkSeen() const { return linkSeen_; }
     std::vector<float> peaks(int t, int bins);    // waveform of a track's sample, cached

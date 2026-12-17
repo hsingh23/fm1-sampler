@@ -27,8 +27,22 @@ public class SamplerActivity extends Activity {
         SamplerView v = new SamplerView(this, backend.engine, 0, 0);
         setContentView(v);
         hideSystemBars();
+        java.util.List<String> ask = new java.util.ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) backend.startMic();
-        else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+        else ask.add(Manifest.permission.RECORD_AUDIO);
+        for (String p : btPermissions()) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) ask.add(p);
+        if (hasBt()) backend.keys.connectBle();
+        if (!ask.isEmpty()) requestPermissions(ask.toArray(new String[0]), 1);
+    }
+
+    /** What a BLE scan + connect to the FM-1 needs on this Android version. */
+    static String[] btPermissions() {
+        if (android.os.Build.VERSION.SDK_INT >= 31) return new String[]{Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT};
+        return new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
+    }
+    boolean hasBt() {
+        for (String p : btPermissions()) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
+        return true;
     }
 
     /** Full screen: no status or navigation bar (a swipe from the edge shows them for a moment). */
@@ -74,6 +88,8 @@ public class SamplerActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-        if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) backend.startMic();
+        for (int i = 0; i < perms.length && i < res.length; i++)
+            if (perms[i].equals(Manifest.permission.RECORD_AUDIO) && res[i] == PackageManager.PERMISSION_GRANTED) backend.startMic();
+        if (hasBt()) backend.keys.connectBle();
     }
 }

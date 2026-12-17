@@ -33,6 +33,8 @@ public class Backend {
     int usbAudioId = 0;
     /** Set by the activity: opens the system file picker (the phone UI asked for LOAD FILE FROM DISK). */
     public volatile Runnable onFileRequest;
+    /** USB keyboards (Xkey) and the FM-1 over Bluetooth, with pass-through. */
+    public Keyboards keys;
 
     public static synchronized Backend get(Context c) {
         if (instance == null) instance = new Backend(c.getApplicationContext());
@@ -48,6 +50,7 @@ public class Backend {
         engine = Native.create(c.getFilesDir().getAbsolutePath(), samples.getAbsolutePath());
         midi = (MidiManager) c.getSystemService(Context.MIDI_SERVICE);
         am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        keys = new Keyboards(c, midi, main, engine);
     }
 
     public synchronized void start() {
@@ -56,10 +59,16 @@ public class Backend {
         startAudio();
         if (midi != null) {
             midi.registerDeviceCallback(new MidiManager.DeviceCallback() {
-                @Override public void onDeviceAdded(MidiDeviceInfo i) { try { connectMidi(); } catch (Throwable t) { Log.w(TAG, "midi add: " + t); } }
-                @Override public void onDeviceRemoved(MidiDeviceInfo i) { try { disconnectMidi(); connectMidi(); } catch (Throwable t) { Log.w(TAG, "midi remove: " + t); } }
+                @Override public void onDeviceAdded(MidiDeviceInfo i) { try { connectMidi(); keys.refreshUsb(); } catch (Throwable t) { Log.w(TAG, "midi add: " + t); } }
+                @Override public void onDeviceRemoved(MidiDeviceInfo i) {
+                    try {
+                        if (device != null && device.getInfo().getId() == i.getId()) { disconnectMidi(); connectMidi(); }
+                        keys.onRemoved(i);
+                    } catch (Throwable t) { Log.w(TAG, "midi remove: " + t); }
+                }
             }, main);
             connectMidi();
+            keys.refreshUsb();
         }
         am.registerAudioDeviceCallback(new AudioDeviceCallback() {
             @Override public void onAudioDevicesAdded(AudioDeviceInfo[] a) { try { restartAudioIfUsbChanged(); if (micWanted && !micStarted) startMic(); } catch (Throwable t) { Log.w(TAG, "audio add: " + t); } }
@@ -72,7 +81,7 @@ public class Backend {
                 try {
                     byte[] out = Native.tick(engine, SystemClock.uptimeMillis() - t0);
                     send(out);
-                    Native.uiLink(engine, toFm1 != null, usbAudioId != 0);
+                    Native.uiLink(engine, toFm1 != null || keys.bleConnected(), usbAudioId != 0);
                     if (Native.wantFile(engine)) { Runnable r = onFileRequest; if (r != null) main.post(r); }
                     if (Native.audioDead(engine) && SystemClock.uptimeMillis() - lastRestart > 700) {   // the system closed the stream (USB plugged / unplugged)
                         lastRestart = SystemClock.uptimeMillis();
@@ -91,6 +100,7 @@ public class Backend {
         Native.stopAudio(engine);
         audioStarted = micStarted = false;
         disconnectMidi();
+        keys.close();
     }
 
     int findUsbAudio() {
@@ -125,10 +135,8 @@ public class Backend {
     synchronized void connectMidi() {
         if (toFm1 != null || midi == null || connecting) return;
         MidiDeviceInfo pick = null;
-        for (MidiDeviceInfo i : midi.getDevices()) {
-            String n = String.valueOf(i.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME)).toLowerCase();
-            if (n.contains("fm") || n.contains("m-vave") || n.contains("mvave")) pick = i;
-        }
+        for (MidiDeviceInfo i : midi.getDevices())   // the control-surface link is USB only: a Bluetooth FM-1 gets notes, never the SysEx screen stream
+            if (i.getType() == MidiDeviceInfo.TYPE_USB && Keyboards.isFm1(i)) pick = i;
         if (pick == null) return;
         connecting = true;   // openDevice is asynchronous and the device callback fires once per port: open it once
         midi.openDevice(pick, d -> {

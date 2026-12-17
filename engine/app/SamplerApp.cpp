@@ -390,9 +390,9 @@ void SamplerApp::keyEvent(int raw, bool down) {   // a key of the FM-1 (chromati
         keyCount_[raw] = 0;
     }
 }
-void SamplerApp::playNote(int note, bool down) {
+void SamplerApp::playNote(int note, bool down, int vel) {
     if (note < 0 || note > 127) return;
-    if (down) { heldNote_[note] = track_; s_.noteOn(track_, note, 100); }
+    if (down) { if (heldNote_[note] >= 0) s_.noteOff(heldNote_[note], note); heldNote_[note] = track_; s_.noteOn(track_, note, vel); }
     else if (heldNote_[note] >= 0) { s_.noteOff(heldNote_[note], note); heldNote_[note] = -1; }
 }
 std::vector<float> SamplerApp::peaks(int t, int bins) {
@@ -404,6 +404,9 @@ std::vector<float> SamplerApp::peaks(int t, int bins) {
 }
 
 // ---- input ----
+void SamplerApp::extNote(int note, int vel, bool down) {   // no octave shift, no chords: the keyboard has its own; KIT pads stay note - 60
+    playNote(note, down && vel > 0, std::clamp(vel, 1, 127));
+}
 void SamplerApp::onMidi(const uint8_t* m, size_t n) {
     if (n < 3) return;
     linkSeen_ = true;

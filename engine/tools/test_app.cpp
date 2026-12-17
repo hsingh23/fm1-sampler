@@ -39,6 +39,13 @@ int main() {
     // algorithms on track 1
     for (int a = 0; a < 6; a++) { app.setAlgo(a); run(0.3); double r = play(60, 1.0); CHECK(r > 0.003, "algorithm %s sounds (rms %.4f)", SamplerApp::algoName(a), r); }
     app.setAlgo(0);
+    {   // another keyboard (Xkey / FM-1 over Bluetooth): plays the selected track with its velocity, note off releases it
+        auto ext = [&](int vel) { size_t m = all.size(); app.extNote(60, vel, true); run(0.8); app.extNote(60, 0, false); run(0.3); return rmsFrom(m); };
+        const double soft = ext(20), loud = ext(127);
+        CHECK(soft > 0.0005 && loud > soft * 1.5, "external keyboard: velocity reaches the sampler (soft %.4f, loud %.4f)", soft, loud);
+        app.extNote(62, 100, true); run(0.4); app.extNote(62, 0, true); run(5.0);   // note on with velocity 0 = note off
+        CHECK(app.status().voiceN[0] == 0, "external keyboard: note on velocity 0 releases (%d voices)", app.status().voiceN[0]);
+    }
     // LFO on each target
     btn(SamplerApp::LFO);
     for (int tg = 0; tg < 4; tg++) { auto k = app.knobs(); while (app.state(0).lfoTarget < tg) k[2].step(1); enc(3, 40); run(0.2); double r = play(60, 1.2); CHECK(r > 0.002, "LFO target %d sounds (rms %.4f), lfo value %.2f", tg, r, app.status().lfoValue[0]); }
