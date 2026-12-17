@@ -6,6 +6,7 @@
   CC and pitch bend through to it, so the FM-1's own synth (stock V16 firmware) plays along. Notes from the FM-1's keys play the
   sampler too.
 - Rescans for the FM-1 while the app is open and reconnects after it drops.
+- Native libraries are 16 KB page aligned (oboe 1.9.3, flexible page sizes, uncompressed libs): no more "isn't 16 KB compatible" dialog on launch.
 - targetSdk 31. Debug builds are signed with a different key than the v0.37 release: uninstall v0.37 first.
 - Build: Gradle 8.9 wrapper added; build with JDK 17 (`JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleDebug`).
 - `tools/midi_probe.py`: list a MIDI device's ports from a Mac, ping it with the FM1-DAW PING and print what it sends.
