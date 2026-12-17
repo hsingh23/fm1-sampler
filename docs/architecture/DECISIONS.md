@@ -37,3 +37,16 @@ the official V16 synth engine playing).
   each step, so one long swipe walks through several pages. The transport taps are registered later and win where they overlap.
 - **LinkService**: a plain foreground service (no type, targetSdk 31) that only keeps the process alive; `Backend` already outlives
   the activity. QUIT stops the backend and kills the process. Tradeoff: an ongoing notification while Tape runs.
+
+## 2026-12-16: FM-1 page, channels and voices (v0.42-tape)
+
+- V16 takes Program Change on a channel as "preset 001-128" for the Voice(s) on it (M-VAVE's FM-1 MIDI sheet; the sheet predates
+  V16, confirmed by ear only). So the app picks voices by channel: the Xkey's pass-through is re-channelled to XKEY CH and the voice
+  knobs queue a Program Change (`SamplerApp::linkOut_`, polled by the Java ticker, sent with `Keyboards.sendBle`).
+- FM-1 CH AUTO = the channel of the last note on from the Bluetooth FM-1 (`extSeen`), so the app needs no knowledge of the FM-1's
+  Voice setup. Default XKEY CH 3: V16's FX channel defaults to 2 and reads CC1 there as an effect parameter.
+- Voice knobs start at "-": the FM-1 cannot be asked which preset a Voice plays, so the app only sends what you pick.
+- P_LINK is a SamplerApp page so it gets the same knob / touch machinery; it is first in the deck order. The old editor's tab grid
+  shows the 10 sampler pages only. Settings live in `<data dir>/fm1_link`.
+- Page swipe moved to the top right on request; touch-down / up on the notches row is a tap (no separate notch tap targets, which
+  would swallow swipes that start on them).

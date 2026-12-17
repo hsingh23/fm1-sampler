@@ -50,6 +50,15 @@ int main() {
         { size_t m = all.size(); app.extNote(60, 120, true); run(0.6); app.extNote(60, 0, false); run(0.3);
           CHECK(rmsFrom(m) < 0.0005, "sampler off: keyboard notes stay silent (rms %.5f)", rmsFrom(m)); }
         app.setExtSampler(true); CHECK(ext(100) > 0.002, "sampler back on: keyboard notes sound again");
+        {   // page FM-1: a voice knob sends a Program Change on its channel; AUTO follows the channel the FM-1's keys were heard on
+            app.gotoPage(SamplerApp::P_LINK); app.takeLinkOut();
+            auto k = app.knobs(); k[0].set(4 / 15.f); k = app.knobs(); k[1].set(12 / 128.f);
+            auto o = app.takeLinkOut();
+            CHECK(app.xkeyChannel() == 4 && o.size() == 2 && o[0] == 0xc4 && o[1] == 11, "FM-1 page: Xkey CH 5, voice 012 = C4 0B (%zu bytes)", o.size());
+            app.extSeen(1, 6); k = app.knobs(); k[3].set(1.f); o = app.takeLinkOut();
+            CHECK(app.fm1Channel() == 6 && o.size() == 2 && o[0] == 0xc6 && o[1] == 127, "FM-1 page: AUTO channel follows the FM-1's keys (ch %d)", app.fm1Channel() + 1);
+            app.gotoPage(SamplerApp::P_HOME);
+        }
     }
     // LFO on each target
     btn(SamplerApp::LFO);

@@ -14,7 +14,7 @@ void setPalette(bool light) {
     if (light) { BLACK = rgb(241, 239, 233); PAPER = rgb(17, 17, 17); DIM = rgb(154, 150, 140); BAR = rgb(214, 211, 201); ACCENT = rgb(255, 90, 10); }
     else { BLACK = rgb(0, 0, 0); PAPER = rgb(255, 255, 255); DIM = rgb(106, 106, 106); BAR = rgb(42, 42, 42); ACCENT = rgb(255, 106, 31); }
 }
-const char* kPage[] = {"SAMPLE", "FX", "ENVELOPE", "LFO", "ARP", "TAPE", "MIXER", "KEY", "LOOP", "LENGTH"};
+const char* kPage[] = {"SAMPLE", "FX", "ENVELOPE", "LFO", "ARP", "TAPE", "MIXER", "KEY", "LOOP", "LENGTH", "FM-1"};
 const char* kAlgo[] = {"MELODIC", "ONE-SHOT", "LOOPED", "KIT/SLICE", "GRANULAR", "PAULSTRETCH"};
 const char* kScaleName[] = {"CHROM", "MIX", "MAJ", "MIN", "HMIN", "PHRYG", "MIN+", "OFF"};
 const char* kNote[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -56,6 +56,7 @@ SamplerApp::SamplerApp(Session& s, Send send) : s_(s), send_(std::move(send)) {
     cells_.resize(400); rects_.assign(400, ~0ull); setPalette(theme::light);
     for (int& h : heldNote_) h = -1;
     for (int i = 0; i < kTracks; i++) { ts_[i].vol = 0.8f; }
+    loadLink();
     refreshLibrary();
     applyFx();
     s_.setRetLevel(1, 0.7f);
@@ -288,6 +289,17 @@ SamplerApp::Knobs SamplerApp::knobs(Page p) {
         k[3] = cont("MIC THRESHOLD", &micThr_, [](float v) { return fmt("%.0f DB", 20 * std::log10(micThrOf(v))); }, [this] { s_.setMicThreshold(micThrOf(micThr_)); }, 0.02f);
         break;
     }
+    case P_LINK: {   // the FM-1 on stock firmware: which channel the Xkey plays it on, which preset each part plays
+        std::vector<std::string> ch, chAuto{"AUTO"}, voice{"-"};
+        for (int i = 1; i <= 16; i++) { ch.push_back("CH " + std::to_string(i)); chAuto.push_back("CH " + std::to_string(i)); }
+        for (int i = 1; i <= 128; i++) voice.push_back(fmt("%03.0f", i));
+        k[0] = choice("XKEY CH", &link_.xkeyCh, ch, [this] { saveLink(); });
+        k[1] = choice("XKEY VOICE", &link_.xkeyVoice, voice, [this] { saveLink(); programChange(link_.xkeyCh, link_.xkeyVoice); });
+        k[2] = choice("FM-1 CH", &link_.fm1Ch, chAuto, [this] { saveLink(); });
+        if (link_.fm1Ch == 0) k[2].value = "AUTO " + std::to_string(fm1Seen_ + 1);
+        k[3] = choice("FM-1 VOICE", &link_.fm1Voice, voice, [this] { saveLink(); programChange(fm1Channel(), link_.fm1Voice); });
+        break;
+    }
     case P_LEN: {
         const double sec = st_.loopSamples > 0 ? st_.loopSamples / (double)SAMPLERATE : 0.0;
         const float cur = st_.loopSamples > 0 ? cl((float)(std::log2(std::max(1.0, (double)st_.loopBars)) / 5.0)) : 0.f;
@@ -411,6 +423,22 @@ void SamplerApp::extNote(int note, int vel, bool down) {   // no octave shift, n
     if (!on && !extHeld_[note]) return;                    // a release of a note that never sounded here (sampler was off)
     extHeld_[note] = on;
     playNote(note, on, std::clamp(vel, 1, 127));
+}
+void SamplerApp::extSeen(int source, int channel) { if (source == 1 && channel >= 0 && channel < 16) fm1Seen_ = channel; }
+void SamplerApp::programChange(int ch, int voice) {   // voice 1..128 -> Program Change 0..127; voice 0 = not set from here
+    if (voice < 1 || voice > 128 || ch < 0 || ch > 15) return;
+    linkOut_.push_back((uint8_t)(0xc0 | ch)); linkOut_.push_back((uint8_t)(voice - 1));
+    say(fmt("FM-1 CH %.0f: VOICE ", ch + 1) + fmt("%03.0f", voice));
+}
+void SamplerApp::loadLink() {
+    FILE* f = fopen((s_.dataDir() + "/fm1_link").c_str(), "r");
+    if (!f) return;
+    Link l; if (fscanf(f, "%d %d %d %d", &l.xkeyCh, &l.xkeyVoice, &l.fm1Ch, &l.fm1Voice) == 4) link_ = l;
+    fclose(f);
+}
+void SamplerApp::saveLink() {
+    FILE* f = fopen((s_.dataDir() + "/fm1_link").c_str(), "w");
+    if (f) { fprintf(f, "%d %d %d %d\n", link_.xkeyCh, link_.xkeyVoice, link_.fm1Ch, link_.fm1Voice); fclose(f); }
 }
 void SamplerApp::setExtSampler(bool on) {
     if (on == extSampler_) return;

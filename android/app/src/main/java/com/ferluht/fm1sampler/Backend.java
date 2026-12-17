@@ -82,6 +82,9 @@ public class Backend {
                     byte[] out = Native.tick(engine, SystemClock.uptimeMillis() - t0);
                     send(out);
                     Native.uiLink(engine, toFm1 != null || keys.bleConnected(), usbAudioId != 0);
+                    keys.xkeyChannel = Native.xkeyChannel(engine);
+                    byte[] link = Native.linkOut(engine);   // Program Changes from the FM-1 page
+                    if (link.length > 0) keys.sendBle(link, link.length);
                     if (Native.wantFile(engine)) { Runnable r = onFileRequest; if (r != null) main.post(r); }
                     if (Native.audioDead(engine) && SystemClock.uptimeMillis() - lastRestart > 700) {   // the system closed the stream (USB plugged / unplugged)
                         lastRestart = SystemClock.uptimeMillis();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.42-tape (2026-12-16)
+- New first page **FM-1** (stock firmware over Bluetooth): XKEY CH (the channel the Xkey's pass-through plays the FM-1 on, default 3),
+  XKEY VOICE and FM-1 VOICE (send a Program Change, preset 001-128, on that channel), FM-1 CH (AUTO = the channel the FM-1's own
+  keys send on). Saved across restarts. Set one FM-1 Voice per channel on the FM-1 (PRESETS > Voice > K1 channel, K4 on).
+- The page swipe moved to the top right (page picture, page name, notches) and is faster: one page per ~16 units. A tap on a notch
+  still goes to that page. The tape loop no longer takes swipes.
+
 ## 0.40-tape (2026-12-16)
 - Sampler on/off for the other keyboards: the keyboard icon in the deck's transport row. Off (dimmed, orange slash) = the Xkey and
   the FM-1's keys only play the FM-1; notes that sound are released. Remembered across restarts. Loops keep playing.

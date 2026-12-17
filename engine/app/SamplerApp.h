@@ -22,7 +22,7 @@ public:
     using Send = std::function<void(const uint8_t*, size_t)>;
     static constexpr int kTracks = 8;
     enum Button { OCT_DOWN, OCT_UP, FX, SEL, ENV, LFO, EDIT, GLO, HOME, SAVE, ARP, SEQ, PLAY, REC };
-    enum Page { P_HOME, P_FX, P_ENV, P_LFO, P_ARP, P_SEQ, P_MIX, P_KEY, P_SAVE, P_LEN, kPages };
+    enum Page { P_HOME, P_FX, P_ENV, P_LFO, P_ARP, P_SEQ, P_MIX, P_KEY, P_SAVE, P_LEN, P_LINK, kPages };   // P_LINK: the FM-1 on stock firmware (channels, voices)
     struct Knob {
         std::string name, value;
         float norm = 0;
@@ -41,6 +41,13 @@ public:
     // Sampler on/off for the other keyboards: off = their notes only go to the FM-1 (pass-through), the sampler stays silent. Loops keep playing.
     void setExtSampler(bool on);
     bool extSampler() const { return extSampler_; }
+    // The FM-1 on its stock firmware over Bluetooth (page FM-1). Channels 0..15. The Xkey's pass-through goes out on xkeyChannel();
+    // a voice knob sends a Program Change (preset 1..128) on that channel. fm1Channel(): the setting, or with AUTO the channel the
+    // FM-1's own keys were last heard on (extSeen).
+    int xkeyChannel() const { return link_.xkeyCh; }
+    int fm1Channel() const { return link_.fm1Ch > 0 ? link_.fm1Ch - 1 : fm1Seen_; }
+    void extSeen(int source, int channel);       // source 1 = the FM-1 over Bluetooth: a note on arrived on this channel
+    std::vector<uint8_t> takeLinkOut() { std::vector<uint8_t> o; o.swap(linkOut_); return o; }   // MIDI for the Bluetooth FM-1
     void onSysex(const uint8_t* msg, size_t n);
     void tick(uint32_t nowMs);                    // ~30 Hz
 
@@ -172,6 +179,9 @@ private:
     int heldNote_[128];
     int keyNotes_[128][3] = {}; int keyCount_[128] = {};
     bool extSampler_ = true; bool extHeld_[128] = {};   // notes of the other keyboards that sound now
+    struct Link { int xkeyCh = 2, xkeyVoice = 0, fm1Ch = 0, fm1Voice = 0; } link_;   // voice 0 = not set from here; fm1Ch 0 = AUTO
+    int fm1Seen_ = 0; std::vector<uint8_t> linkOut_;
+    void loadLink(); void saveLink(); void programChange(int ch, int voice);
     bool fwDirty_ = true; uint32_t lenAt_ = 0;
     uint32_t held_ = 0;
     ScaleState scale_;

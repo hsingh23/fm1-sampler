@@ -158,6 +158,16 @@ FN(void, extNote)(JNIEnv*, jclass, jlong h, jint note, jint vel, jboolean down) 
     std::lock_guard<std::mutex> l(e.surfaceMtx);
     e.app->extNote(note, vel, down);
 }
+FN(void, extSeen)(JNIEnv*, jclass, jlong h, jint src, jint ch) { auto& e = *E(h); std::lock_guard<std::mutex> l(e.surfaceMtx); e.app->extSeen(src, ch); }
+FN(jint, xkeyChannel)(JNIEnv*, jclass, jlong h) { auto& e = *E(h); std::lock_guard<std::mutex> l(e.surfaceMtx); return e.app->xkeyChannel(); }
+FN(jbyteArray, linkOut)(JNIEnv* env, jclass, jlong h) {
+    auto& e = *E(h);
+    std::vector<uint8_t> o;
+    { std::lock_guard<std::mutex> l(e.surfaceMtx); o = e.app->takeLinkOut(); }
+    jbyteArray r = env->NewByteArray((jsize)o.size());
+    if (!o.empty()) env->SetByteArrayRegion(r, 0, (jsize)o.size(), (const jbyte*)o.data());
+    return r;
+}
 FN(jbyteArray, tick)(JNIEnv* env, jclass, jlong h, jlong nowMs) {
     auto& e = *E(h);
     std::lock_guard<std::mutex> l(e.surfaceMtx);

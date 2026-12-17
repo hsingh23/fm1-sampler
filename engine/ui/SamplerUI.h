@@ -67,7 +67,7 @@ private:
     Rect sheetList_{0, 0, 0, 0};
     uint32_t clearArmed_ = 0;
     float dragY_ = 0, dragV_ = 0;
-    float pageDragX_ = 0, pageDragY_ = 0;   // swipe over the tape loop: the point where the last page step happened
+    float pageDragX_ = 0, pageDragY_ = 0, pageDownX_ = 0, pageDownY_ = 0; bool pageMoved_ = false;   // page swipe (top right): last step point, touch-down point
     static constexpr int kHist = 118;   // the mixer picture: the last four seconds of the active channel (its level, the sidechain source, the gain it is pulled down to)
     float hOwn_[kHist] = {}, hSrc_[kHist] = {}, hGain_[kHist] = {}; int hPos_ = 0, hTrack_ = -1; uint32_t hAt_ = 0;
 };

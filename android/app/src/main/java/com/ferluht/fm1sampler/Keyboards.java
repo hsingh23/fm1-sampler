@@ -49,6 +49,7 @@ final class Keyboards {
     String bleAddress;
     boolean scanning, bleOpening;
     volatile boolean passThrough = true;
+    volatile int xkeyChannel = 2;   // 0..15: the Xkey's pass-through goes out on this channel (page FM-1 of the app)
     ScanCallback scanCb;
 
     Keyboards(Context c, MidiManager m, Handler h, long engine) { ctx = c; midi = m; main = h; this.engine = engine; }
@@ -173,6 +174,12 @@ final class Keyboards {
         usb.clear();
     }
     boolean bleConnected() { return toBle != null; }
+    /** Plain MIDI to the Bluetooth FM-1 (pass-through, Program Change of the FM-1 page). */
+    void sendBle(byte[] b, int n) {
+        MidiInputPort p = toBle;
+        if (p == null || n <= 0) return;
+        try { p.send(b, 0, n); } catch (Exception e) { Log.w(TAG, "ble send: " + e); }
+    }
 
     /** One input: its own running-status parser (sources never share parser state). */
     final class Source extends MidiReceiver {
@@ -199,11 +206,16 @@ final class Keyboards {
             int t = m[0] & 0xf0;
             if (n == 3 && (t == 0x90 || t == 0x80)) {
                 int note = m[1] & 0x7f, vel = m[2] & 0x7f;
-                try { Native.extNote(engine, note, vel, t == 0x90 && vel > 0); } catch (Throwable e) { Log.w(TAG, "extNote: " + e); }
+                try {
+                    if (!forward && t == 0x90 && vel > 0) Native.extSeen(engine, 1, m[0] & 15);   // the FM-1's keys: their channel is AUTO's
+                    Native.extNote(engine, note, vel, t == 0x90 && vel > 0);
+                } catch (Throwable e) { Log.w(TAG, "extNote: " + e); }
             }
             if (!forward || !passThrough || t == 0xa0) return;          // poly aftertouch would flood Bluetooth: not passed
-            MidiInputPort p = toBle;
-            if (p != null) try { p.send(m, 0, n); } catch (Exception e) { Log.w(TAG, "ble send: " + e); }
+            byte[] o = new byte[n];
+            System.arraycopy(m, 0, o, 0, n);
+            o[0] = (byte) (t | (xkeyChannel & 15));                    // re-channelled: the Xkey plays the FM-1 voice on its channel
+            sendBle(o, n);
         }
         void close() {
             try { if (out != null) out.close(); } catch (Exception ignored) { }

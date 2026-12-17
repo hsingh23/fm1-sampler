@@ -15,8 +15,9 @@ void syncColors() { kBg = theme::BG; kPaper = theme::TEXT; kOrange = theme::ACCE
 namespace {
 float clamp01(float v) { return std::min(1.f, std::max(0.f, v)); }
 std::string num(const char* f, double v) { char b[48]; snprintf(b, sizeof b, f, v); return b; }
-const SamplerApp::Page kTabs[] = {SamplerApp::P_HOME, SamplerApp::P_FX, SamplerApp::P_ENV, SamplerApp::P_LFO, SamplerApp::P_ARP, SamplerApp::P_SEQ, SamplerApp::P_MIX, SamplerApp::P_KEY, SamplerApp::P_SAVE, SamplerApp::P_LEN};
-const char* kTabName[] = {"SAMPLE", "FX", "ENV", "LFO", "ARP", "TAPE", "MIX", "KEY", "LOOP", "LEN"};
+const SamplerApp::Page kTabs[] = {SamplerApp::P_LINK, SamplerApp::P_HOME, SamplerApp::P_FX, SamplerApp::P_ENV, SamplerApp::P_LFO, SamplerApp::P_ARP, SamplerApp::P_SEQ, SamplerApp::P_MIX, SamplerApp::P_KEY, SamplerApp::P_SAVE, SamplerApp::P_LEN};
+constexpr int kNTabs = 11;   // FM-1 first; the deck's notches and swipe use all, the old editor's tab grid the 10 sampler pages (from index 1)
+const char* kTabName[] = {"FM-1", "SAMPLE", "FX", "ENV", "LFO", "ARP", "TAPE", "MIX", "KEY", "LOOP", "LEN"};
 }  // namespace
 
 SamplerUI::SamplerUI(SamplerApp& app) : app_(app) {
@@ -297,6 +298,17 @@ void SamplerUI::pageView(Rect r) {
         }
         if (st_.loopSamples > 0) vbar(w.x + std::min(1.f, loopPos()) * w.w, cy - 34, cy + 34, kOrange, 2.7f);
         break; }
+    case P::P_LINK: {   // two lines: what the Xkey plays and what the FM-1's own keys play, as channel + preset
+        head = "FM-1 OVER BLUETOOTH";
+        const auto line2 = [&](float y, const std::string& who, const std::string& chv, const std::string& voice) {
+            text(w.x, y, 13, kPaper, who, 0, true);
+            text(w.x + 120, y, 13, kOrange, chv, 0, true);
+            text(w.x + 210, y, 13, kPaper, voice == "-" ? "VOICE: AS ON FM-1" : "VOICE " + voice, 0, true);
+        };
+        line2(cy - 16, "XKEY", kn[0].value, kn[1].value);
+        line2(cy + 14, "FM-1 KEYS", kn[2].value, kn[3].value);
+        text(w.x, cy + 40, 9, kDim, "SET A FM-1 VOICE TO EACH CHANNEL (PRESETS > VOICE > K1 CH, K4 ON)", 0, true);
+        break; }
     default: break;
     }
     text(r.x, r.y + 8, 12, kPaper, head, 0, true);
@@ -575,16 +587,6 @@ void SamplerUI::deck(Rect r) {
         text(M, 66, 12, !ts.empty() ? kOrange : kDim, !ts.empty() ? fit(ts, mx - M - 20, 12) : hasLoop || st_.freeRecording ? std::string(cnt) : "No loop", 0, true);
     }
     cassette({M - 4, 86, 292, 150});
-    {   // swipe over the tape loop = scrub through the pages: every 44 px right / down is the next page, left / up the previous one
-        auto step = [this](int d) { int i = 0; for (int k = 0; k < 10; k++) if (kTabs[k] == app_.page()) i = k; app_.gotoPage(kTabs[(i + d + 10) % 10]); };
-        hit({M - 4, 80, 300, 150}, [this](float x, float y) { pageDragX_ = x; pageDragY_ = y; },
-            [this, step](float x, float y) {
-                const float dx = x - pageDragX_, dy = y - pageDragY_, d = std::fabs(dx) >= std::fabs(dy) ? dx : dy;
-                if (std::fabs(d) < 44) return;
-                step(d > 0 ? 1 : -1);
-                pageDragX_ = x; pageDragY_ = y;   // keep going: each further 44 px is one more page
-            });
-    }
     // transport: play, stop, record / overdub, clear the loop of this track; the active one is orange and underlined
     const float ty = 248;
     for (int i = 0; i < 4; i++) {
@@ -608,14 +610,29 @@ void SamplerUI::deck(Rect r) {
     icon(6, mx, 184, kPaper); tap({mx - 32, 156, 64, 56}, [this] { app_.requestFile(); });
     icon(7, mx, 248, projectOpen_ ? kOrange : kPaper); tap({mx - 32, 220, 64, 56}, [this] { projectOpen_ = true; });
     // the sample of this track, its page and the four knobs of the page
-    sampleView({x0, 14, w0, 118});
-    const float py = 163;
-    text(x0, py, 15, kOrange, SamplerApp::pageName(app_.page()), 0, true);
-    for (int i = 0; i < 10; i++) {   // the pages as notches: tap one to go there (the FM-1 buttons do the same)
-        Rect nr{zr - (10 - i) * 19.f, py - 14, 19, 28};
-        rrect({nr.x + 2, py - 2, 15, 4}, 0, kTabs[i] == app_.page() ? kOrange : kLine);
-        tap(nr, [this, i] { app_.gotoPage(kTabs[i]); });
+    const float py = 163, nx0 = zr - kNTabs * 19.f;
+    {   // swipe over the top right (page picture, page name, notches) = scrub through the pages: every 16 units is one page, right / down
+        // = next; a touch that does not move is a tap: on a notch it goes to that page
+        auto pageIndex = [this] { for (int k = 0; k < kNTabs; k++) if (kTabs[k] == app_.page()) return k; return 0; };
+        hit({x0 - 10, 8, w0 + 10, py + 18 - 8},
+            [this](float x, float y) { pageDragX_ = x; pageDragY_ = y; pageMoved_ = false; pageDownX_ = x; pageDownY_ = y; },
+            [this, pageIndex](float x, float y) {
+                const float dx = x - pageDragX_, dy = y - pageDragY_, d = std::fabs(dx) >= std::fabs(dy) ? dx : dy;
+                if (std::fabs(x - pageDownX_) + std::fabs(y - pageDownY_) > 8) pageMoved_ = true;
+                const int n = (int)(d / 16);
+                if (n == 0) return;
+                app_.gotoPage(kTabs[((pageIndex() + n) % kNTabs + kNTabs) % kNTabs]);
+                pageDragX_ += std::fabs(dx) >= std::fabs(dy) ? n * 16 : 0; pageDragY_ += std::fabs(dx) >= std::fabs(dy) ? 0 : n * 16;
+            },
+            [this, nx0, py] {
+                if (pageMoved_ || pageDownY_ < py - 14 || pageDownX_ < nx0) return;   // a tap on the notches
+                app_.gotoPage(kTabs[std::min(kNTabs - 1, (int)((pageDownX_ - nx0) / 19.f))]);
+            });
     }
+    sampleView({x0, 14, w0, 118});
+    text(x0, py, 15, kOrange, SamplerApp::pageName(app_.page()), 0, true);
+    for (int i = 0; i < kNTabs; i++)   // the pages as notches (tap or swipe above; the FM-1 buttons do the same)
+        rrect({nx0 + i * 19.f + 2, py - 2, 15, 4}, 0, kTabs[i] == app_.page() ? kOrange : kLine);
     for (int i = 0; i < 4; i++) knob(x0 + 49 + i * 100, 220, app_.page(), i);
     timeline({M, 288, W_ - 2 * M, H_ - 288 - 8});
 }
@@ -747,8 +764,9 @@ void SamplerUI::sampleArea(Rect r) {
 
 void SamplerUI::pagePanel(Rect r) {
     const float tw = (r.w - 4 * 4) / 5;
-    for (int i = 0; i < 10; i++) {
-        Rect c{r.x + (i % 5) * (tw + 4), r.y + (i / 5) * 32, tw, 28};
+    for (int j = 0; j < 10; j++) {
+        const int i = j + 1;
+        Rect c{r.x + (j % 5) * (tw + 4), r.y + (j / 5) * 32, tw, 28};
         button(c, kTabName[i], app_.page() == kTabs[i], [this, i] { app_.gotoPage(kTabs[i]); }, 9.5f);
     }
     auto k = app_.knobs();
