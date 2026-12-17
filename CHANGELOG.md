@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.43-tape (2026-12-16, not yet on the phone)
+- Three FM-1 pages first: **XKEY** (channel, default CH 2; voice; volume), **FM-1** (the FM-1 keys' channel or AUTO; voice; volume;
+  master), **FM LOOP** (mode AUDIO / NOTES; channel, default CH 3; voice; volume).
+- Voices are named: "015 SYN LEAD 4" (the 128 factory voices, read from M-VAVE's V15 bank; V16 keeps that bank).
+- Volume knobs send CC11 on the part's channel (V16: per channel), MASTER CC7. Voice and volume are sent when the knob rests (not per
+  touch event) and sent again whenever the FM-1 reconnects over Bluetooth.
+- FM LOOP mode NOTES: while a loop records, the notes that reach the FM-1 (Xkey and the FM-1's own keys) are kept with their tape
+  position and replayed to the FM-1 on the loop channel every pass (scheduled ~120 ms ahead, sent on time). Turning LOOP VOICE
+  re-voices the recording. The notes follow loop x2 / ÷2 and clear with the loop. With the sampler off a key still starts an armed take.
+- Logs (logcat tag fm1sampler): the channel the FM-1's keys send on, every voice / volume message sent to it.
+- `firmware/tools/list-factory-voices.mjs`: print the factory voice names of a firmware package.
+
 ## 0.42-tape (2026-12-16)
 - New first page **FM-1** (stock firmware over Bluetooth): XKEY CH (the channel the Xkey's pass-through plays the FM-1 on, default 3),
   XKEY VOICE and FM-1 VOICE (send a Program Change, preset 001-128, on that channel), FM-1 CH (AUTO = the channel the FM-1's own

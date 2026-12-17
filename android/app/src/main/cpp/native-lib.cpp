@@ -153,21 +153,24 @@ FN(void, midiIn)(JNIEnv* env, jclass, jlong h, jbyteArray a, jint off, jint n) {
     }
     env->ReleaseByteArrayElements(a, d, JNI_ABORT);
 }
-FN(void, extNote)(JNIEnv*, jclass, jlong h, jint note, jint vel, jboolean down) {
+FN(void, extNote)(JNIEnv*, jclass, jlong h, jint note, jint vel, jboolean down, jint src) {
     auto& e = *E(h);
     std::lock_guard<std::mutex> l(e.surfaceMtx);
-    e.app->extNote(note, vel, down);
+    e.app->extNote(note, vel, down, src);
 }
 FN(void, extSeen)(JNIEnv*, jclass, jlong h, jint src, jint ch) { auto& e = *E(h); std::lock_guard<std::mutex> l(e.surfaceMtx); e.app->extSeen(src, ch); }
 FN(jint, xkeyChannel)(JNIEnv*, jclass, jlong h) { auto& e = *E(h); std::lock_guard<std::mutex> l(e.surfaceMtx); return e.app->xkeyChannel(); }
-FN(jbyteArray, linkOut)(JNIEnv* env, jclass, jlong h) {
+FN(jintArray, linkOut)(JNIEnv* env, jclass, jlong h) {
     auto& e = *E(h);
-    std::vector<uint8_t> o;
+    std::vector<SamplerApp::Timed> o;
     { std::lock_guard<std::mutex> l(e.surfaceMtx); o = e.app->takeLinkOut(); }
-    jbyteArray r = env->NewByteArray((jsize)o.size());
-    if (!o.empty()) env->SetByteArrayRegion(r, 0, (jsize)o.size(), (const jbyte*)o.data());
+    std::vector<jint> v; v.reserve(o.size() * 5);
+    for (auto& m : o) { v.push_back((jint)m.delayUs); v.push_back(m.len); v.push_back(m.b[0]); v.push_back(m.b[1]); v.push_back(m.b[2]); }
+    jintArray r = env->NewIntArray((jsize)v.size());
+    if (!v.empty()) env->SetIntArrayRegion(r, 0, (jsize)v.size(), v.data());
     return r;
 }
+FN(void, linkResync)(JNIEnv*, jclass, jlong h) { auto& e = *E(h); std::lock_guard<std::mutex> l(e.surfaceMtx); e.app->linkResync(); }
 FN(jbyteArray, tick)(JNIEnv* env, jclass, jlong h, jlong nowMs) {
     auto& e = *E(h);
     std::lock_guard<std::mutex> l(e.surfaceMtx);

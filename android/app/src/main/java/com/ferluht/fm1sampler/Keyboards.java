@@ -23,6 +23,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.DelayQueue;
+import java.util.concurrent.Delayed;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Other keyboards and the FM-1 over Bluetooth, next to the FM-1 control-surface link of {@link Backend} (USB, repo firmware).
@@ -49,7 +52,37 @@ final class Keyboards {
     String bleAddress;
     boolean scanning, bleOpening;
     volatile boolean passThrough = true;
-    volatile int xkeyChannel = 2;   // 0..15: the Xkey's pass-through goes out on this channel (page FM-1 of the app)
+    volatile int xkeyChannel = 1;   // 0..15: the Xkey's pass-through goes out on this channel (page XKEY of the app)
+    volatile boolean bleJustConnected;   // the ticker resends the voices / volumes set in the app
+    int lastFm1Channel = -1;
+
+    /** MIDI for the Bluetooth FM-1 that is due later (FM LOOP replay is scheduled ~120 ms ahead): one thread sends each on time. */
+    static final class Due implements Delayed {
+        final long at; final byte[] b;
+        Due(long at, byte[] b) { this.at = at; this.b = b; }
+        @Override public long getDelay(TimeUnit u) { return u.convert(at - System.nanoTime(), TimeUnit.NANOSECONDS); }
+        @Override public int compareTo(Delayed o) { return Long.compare(at, ((Due) o).at); }
+    }
+    final DelayQueue<Due> due = new DelayQueue<>();
+    Thread sender;
+    /** Timed MIDI from the engine: {delayUs, len, b0, b1, b2} per message. */
+    void sendTimed(int[] m) {
+        long now = System.nanoTime();
+        for (int i = 0; i + 4 < m.length; i += 5) {
+            byte[] b = new byte[m[i + 1]];
+            for (int k = 0; k < b.length; k++) b[k] = (byte) m[i + 2 + k];
+            if ((b[0] & 0xf0) != 0x90 && (b[0] & 0xf0) != 0x80) Log.i(TAG, "to FM-1: " + hex(b));
+            if (m[i] <= 0) sendBle(b, b.length); else due.put(new Due(now + m[i] * 1000L, b));
+        }
+        if (sender == null) {
+            sender = new Thread(() -> {
+                while (active) try { Due d = due.take(); sendBle(d.b, d.b.length); } catch (InterruptedException e) { return; }
+            }, "fm1-ble-out");
+            sender.setDaemon(true);
+            sender.start();
+        }
+    }
+    static String hex(byte[] b) { StringBuilder s = new StringBuilder(); for (byte x : b) s.append(String.format("%02X ", x)); return s.toString().trim(); }
     ScanCallback scanCb;
 
     Keyboards(Context c, MidiManager m, Handler h, long engine) { ctx = c; midi = m; main = h; this.engine = engine; }
@@ -148,6 +181,7 @@ final class Keyboards {
                 if (fromBle != null) fromBle.connect(new Source(label, false));
                 Log.i(TAG, "ble: FM-1 connected, in " + (toBle != null) + " out " + (fromBle != null));
                 Native.say(engine, "FM-1 BLUETOOTH CONNECTED");
+                bleJustConnected = true;
             }
         }, main);
     }
@@ -168,6 +202,7 @@ final class Keyboards {
     }
     synchronized void close() {
         active = false;
+        if (sender != null) sender.interrupt();
         stopScan();
         closeBle();
         for (Source s : usb.values()) s.close();
@@ -207,8 +242,12 @@ final class Keyboards {
             if (n == 3 && (t == 0x90 || t == 0x80)) {
                 int note = m[1] & 0x7f, vel = m[2] & 0x7f;
                 try {
-                    if (!forward && t == 0x90 && vel > 0) Native.extSeen(engine, 1, m[0] & 15);   // the FM-1's keys: their channel is AUTO's
-                    Native.extNote(engine, note, vel, t == 0x90 && vel > 0);
+                    if (!forward && t == 0x90 && vel > 0) {   // the FM-1's keys: their channel is AUTO's
+                        int ch = m[0] & 15;
+                        if (ch != lastFm1Channel) { lastFm1Channel = ch; Log.i(TAG, "FM-1 keys send on channel " + (ch + 1)); }
+                        Native.extSeen(engine, 1, ch);
+                    }
+                    Native.extNote(engine, note, vel, t == 0x90 && vel > 0, forward ? 0 : 1);
                 } catch (Throwable e) { Log.w(TAG, "extNote: " + e); }
             }
             if (!forward || !passThrough || t == 0xa0) return;          // poly aftertouch would flood Bluetooth: not passed

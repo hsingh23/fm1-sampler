@@ -83,8 +83,9 @@ public class Backend {
                     send(out);
                     Native.uiLink(engine, toFm1 != null || keys.bleConnected(), usbAudioId != 0);
                     keys.xkeyChannel = Native.xkeyChannel(engine);
-                    byte[] link = Native.linkOut(engine);   // Program Changes from the FM-1 page
-                    if (link.length > 0) keys.sendBle(link, link.length);
+                    if (keys.bleJustConnected) { keys.bleJustConnected = false; Native.linkResync(engine); }   // the FM-1 gets what was set here
+                    int[] link = Native.linkOut(engine);   // voices, volumes (knob rested), FM LOOP notes (timed)
+                    if (link.length > 0) keys.sendTimed(link);
                     if (Native.wantFile(engine)) { Runnable r = onFileRequest; if (r != null) main.post(r); }
                     if (Native.audioDead(engine) && SystemClock.uptimeMillis() - lastRestart > 700) {   // the system closed the stream (USB plugged / unplugged)
                         lastRestart = SystemClock.uptimeMillis();

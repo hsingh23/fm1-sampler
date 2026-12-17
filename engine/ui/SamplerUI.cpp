@@ -15,9 +15,9 @@ void syncColors() { kBg = theme::BG; kPaper = theme::TEXT; kOrange = theme::ACCE
 namespace {
 float clamp01(float v) { return std::min(1.f, std::max(0.f, v)); }
 std::string num(const char* f, double v) { char b[48]; snprintf(b, sizeof b, f, v); return b; }
-const SamplerApp::Page kTabs[] = {SamplerApp::P_LINK, SamplerApp::P_HOME, SamplerApp::P_FX, SamplerApp::P_ENV, SamplerApp::P_LFO, SamplerApp::P_ARP, SamplerApp::P_SEQ, SamplerApp::P_MIX, SamplerApp::P_KEY, SamplerApp::P_SAVE, SamplerApp::P_LEN};
-constexpr int kNTabs = 11;   // FM-1 first; the deck's notches and swipe use all, the old editor's tab grid the 10 sampler pages (from index 1)
-const char* kTabName[] = {"FM-1", "SAMPLE", "FX", "ENV", "LFO", "ARP", "TAPE", "MIX", "KEY", "LOOP", "LEN"};
+const SamplerApp::Page kTabs[] = {SamplerApp::P_XKEY, SamplerApp::P_LINK, SamplerApp::P_FLOOP, SamplerApp::P_HOME, SamplerApp::P_FX, SamplerApp::P_ENV, SamplerApp::P_LFO, SamplerApp::P_ARP, SamplerApp::P_SEQ, SamplerApp::P_MIX, SamplerApp::P_KEY, SamplerApp::P_SAVE, SamplerApp::P_LEN};
+constexpr int kNTabs = 13, kFirstSampler = 3;   // the three FM-1 pages first; the old editor's tab grid shows the 10 sampler pages
+const char* kTabName[] = {"XKEY", "FM-1", "FM LOOP", "SAMPLE", "FX", "ENV", "LFO", "ARP", "TAPE", "MIX", "KEY", "LOOP", "LEN"};
 }  // namespace
 
 SamplerUI::SamplerUI(SamplerApp& app) : app_(app) {
@@ -298,16 +298,22 @@ void SamplerUI::pageView(Rect r) {
         }
         if (st_.loopSamples > 0) vbar(w.x + std::min(1.f, loopPos()) * w.w, cy - 34, cy + 34, kOrange, 2.7f);
         break; }
-    case P::P_LINK: {   // two lines: what the Xkey plays and what the FM-1's own keys play, as channel + preset
+    case P::P_XKEY: case P::P_LINK: case P::P_FLOOP: {   // the three parts the FM-1 plays: channel, voice, volume (the edited one in orange)
         head = "FM-1 OVER BLUETOOTH";
-        const auto line2 = [&](float y, const std::string& who, const std::string& chv, const std::string& voice) {
-            text(w.x, y, 13, kPaper, who, 0, true);
-            text(w.x + 120, y, 13, kOrange, chv, 0, true);
-            text(w.x + 210, y, 13, kPaper, voice == "-" ? "VOICE: AS ON FM-1" : "VOICE " + voice, 0, true);
+        const auto kx = app_.knobs(P::P_XKEY), kf = app_.knobs(P::P_LINK), kl = app_.knobs(P::P_FLOOP);
+        const auto row = [&](float y, bool sel, const std::string& who, const std::string& chv, const std::string& voice, const std::string& vol) {
+            const uint32_t c = sel ? kOrange : kPaper;
+            text(w.x, y, 13, c, who, 0, true);
+            text(w.x + 116, y, 13, c, chv, 0, true);
+            text(w.x + 206, y, 13, c, voice == "-" ? "VOICE: AS ON FM-1" : voice, 0, true);
+            if (vol != "-") text(w.x + w.w, y, 13, c, vol, 2, true);
         };
-        line2(cy - 16, "XKEY", kn[0].value, kn[1].value);
-        line2(cy + 14, "FM-1 KEYS", kn[2].value, kn[3].value);
-        text(w.x, cy + 40, 9, kDim, "SET A FM-1 VOICE TO EACH CHANNEL (PRESETS > VOICE > K1 CH, K4 ON)", 0, true);
+        row(cy - 26, pg == P::P_XKEY, "XKEY", kx[0].value, kx[1].value, kx[2].value);
+        row(cy, pg == P::P_LINK, "FM-1 KEYS", kf[0].value, kf[1].value, kf[2].value);
+        int ev = 0; for (int i = 0; i < P::kTracks; i++) ev += app_.fmLoopEvents(i);
+        row(cy + 26, pg == P::P_FLOOP, "LOOP " + kl[0].value, kl[1].value, kl[2].value, kl[3].value);
+        text(w.x, cy + 48, 9, kDim, kl[0].value == "NOTES" ? std::to_string(ev / 2) + " NOTES IN THE LOOPS  TURN LOOP VOICE TO RE-VOICE THEM"
+                                                          : "ONE FM-1 VOICE PER CHANNEL: PRESETS > VOICE > K1 CH, K4 ON", 0, true);
         break; }
     default: break;
     }
@@ -400,7 +406,7 @@ void SamplerUI::knob(float cx, float cy, SamplerApp::Page page, int idx, bool) {
     if (n > 0.004f) arc(n, kOrange, 4.f);
     float x, y; pt(R - 8, n, x, y);
     line(cx, cy, x, y, kPaper, 3.3f); circle(x, y, 1.65f, kPaper); circle(cx, cy, 1.65f, kPaper);
-    text(cx, cy + 39, 13.5f, kPaper, p.value, 1, true);
+    text(cx, cy + 39, std::min(13.5f, 94.f / (0.62f * std::max<size_t>(1, p.value.size()))), kPaper, p.value, 1, true);   // long values (voice names) shrink to the knob's width
     text(cx, cy + 58, 9, kDim, fit(p.name, 100, 9), 1, true);
     Rect hr{cx - 46, cy - R - 8, 92, 2 * R + 80};
     hit(hr, [this, n](float, float y) { dragY_ = y; dragV_ = n; },
@@ -765,7 +771,7 @@ void SamplerUI::sampleArea(Rect r) {
 void SamplerUI::pagePanel(Rect r) {
     const float tw = (r.w - 4 * 4) / 5;
     for (int j = 0; j < 10; j++) {
-        const int i = j + 1;
+        const int i = j + kFirstSampler;
         Rect c{r.x + (j % 5) * (tw + 4), r.y + (j / 5) * 32, tw, 28};
         button(c, kTabName[i], app_.page() == kTabs[i], [this, i] { app_.gotoPage(kTabs[i]); }, 9.5f);
     }

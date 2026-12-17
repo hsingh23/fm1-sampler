@@ -1,4 +1,5 @@
 #include "SamplerApp.h"
+#include "Fm1Voices.h"
 #include "../ui/Theme.h"
 #include <Common.h>
 #include <algorithm>
@@ -14,7 +15,7 @@ void setPalette(bool light) {
     if (light) { BLACK = rgb(241, 239, 233); PAPER = rgb(17, 17, 17); DIM = rgb(154, 150, 140); BAR = rgb(214, 211, 201); ACCENT = rgb(255, 90, 10); }
     else { BLACK = rgb(0, 0, 0); PAPER = rgb(255, 255, 255); DIM = rgb(106, 106, 106); BAR = rgb(42, 42, 42); ACCENT = rgb(255, 106, 31); }
 }
-const char* kPage[] = {"SAMPLE", "FX", "ENVELOPE", "LFO", "ARP", "TAPE", "MIXER", "KEY", "LOOP", "LENGTH", "FM-1"};
+const char* kPage[] = {"SAMPLE", "FX", "ENVELOPE", "LFO", "ARP", "TAPE", "MIXER", "KEY", "LOOP", "LENGTH", "FM-1", "XKEY", "FM LOOP"};
 const char* kAlgo[] = {"MELODIC", "ONE-SHOT", "LOOPED", "KIT/SLICE", "GRANULAR", "PAULSTRETCH"};
 const char* kScaleName[] = {"CHROM", "MIX", "MAJ", "MIN", "HMIN", "PHRYG", "MIN+", "OFF"};
 const char* kNote[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -289,15 +290,33 @@ SamplerApp::Knobs SamplerApp::knobs(Page p) {
         k[3] = cont("MIC THRESHOLD", &micThr_, [](float v) { return fmt("%.0f DB", 20 * std::log10(micThrOf(v))); }, [this] { s_.setMicThreshold(micThrOf(micThr_)); }, 0.02f);
         break;
     }
-    case P_LINK: {   // the FM-1 on stock firmware: which channel the Xkey plays it on, which preset each part plays
+    case P_XKEY: case P_LINK: case P_FLOOP: {   // the FM-1 on stock firmware: channel, preset and volume of each part
         std::vector<std::string> ch, chAuto{"AUTO"}, voice{"-"};
         for (int i = 1; i <= 16; i++) { ch.push_back("CH " + std::to_string(i)); chAuto.push_back("CH " + std::to_string(i)); }
-        for (int i = 1; i <= 128; i++) voice.push_back(fmt("%03.0f", i));
-        k[0] = choice("XKEY CH", &link_.xkeyCh, ch, [this] { saveLink(); });
-        k[1] = choice("XKEY VOICE", &link_.xkeyVoice, voice, [this] { saveLink(); programChange(link_.xkeyCh, link_.xkeyVoice); });
-        k[2] = choice("FM-1 CH", &link_.fm1Ch, chAuto, [this] { saveLink(); });
-        if (link_.fm1Ch == 0) k[2].value = "AUTO " + std::to_string(fm1Seen_ + 1);
-        k[3] = choice("FM-1 VOICE", &link_.fm1Voice, voice, [this] { saveLink(); programChange(fm1Channel(), link_.fm1Voice); });
+        for (int i = 1; i <= 128; i++) voice.push_back(fmt("%03.0f ", i) + kFm1Voice[i - 1]);
+        auto vol = [this](const char* name, float* v, int kind, std::function<int()> chOf) {
+            Knob b; b.name = name; b.valid = true; b.norm = std::max(0.f, *v); b.value = *v < 0 ? "-" : pct(*v);
+            auto apply = [this, v, kind, chOf] { saveLink(); linkSet(kind, chOf(), (int)std::lround(*v * 127)); };
+            b.step = [=](int d) { *v = cl(std::max(0.f, *v) + d * 0.02f); apply(); };
+            b.set = [=](float n) { *v = cl(n); apply(); };
+            return b;
+        };
+        if (p == P_XKEY) {
+            k[0] = choice("CHANNEL", &link_.xkeyCh, ch, [this] { saveLink(); });
+            k[1] = choice("VOICE", &link_.xkeyVoice, voice, [this] { saveLink(); linkSet(0, link_.xkeyCh, link_.xkeyVoice); });
+            k[2] = vol("VOLUME", &link_.xkeyVol, 1, [this] { return link_.xkeyCh; });
+        } else if (p == P_LINK) {
+            k[0] = choice("CHANNEL", &link_.fm1Ch, chAuto, [this] { saveLink(); });
+            if (link_.fm1Ch == 0) k[0].value = "AUTO " + std::to_string(fm1Seen_ + 1);
+            k[1] = choice("VOICE", &link_.fm1Voice, voice, [this] { saveLink(); linkSet(0, fm1Channel(), link_.fm1Voice); });
+            k[2] = vol("VOLUME", &link_.fm1Vol, 1, [this] { return fm1Channel(); });
+            k[3] = vol("MASTER", &link_.master, 2, [this] { return fm1Channel(); });
+        } else {
+            k[0] = choice("MODE", &link_.loopMode, {"AUDIO", "NOTES"}, [this] { saveLink(); if (!link_.loopMode) replayAllOff(); });
+            k[1] = choice("CHANNEL", &link_.loopCh, ch, [this] { replayAllOff(); saveLink(); });
+            k[2] = choice("VOICE", &link_.loopVoice, voice, [this] { saveLink(); linkSet(0, link_.loopCh, link_.loopVoice); });
+            k[3] = vol("VOLUME", &link_.loopVol, 1, [this] { return link_.loopCh; });
+        }
         break;
     }
     case P_LEN: {
@@ -341,6 +360,7 @@ void SamplerApp::loopRecord() {
     if (st_.freeArmed || st_.freeRecording) { s_.freeRecord(track_, false); say("LOOP SET"); return; }
     if (!loopAny_ && !st_.track_clip_rec[track_]) {   // a clean looper: arm the first take, it starts with the first note (or sound) and sets the loop length
         s_.freeRecord(track_, true);
+        replayAllOff(); for (auto& v : fmLoop_) v.clear();   // a new first take: the old notes go with the old loops
         say(loopSrc_ ? "PLAY A KEY TO START" : "WAITING FOR SOUND");
         return;
     }
@@ -351,6 +371,12 @@ void SamplerApp::loopRecord() {
 void SamplerApp::lenAction(bool dbl) {   // loop x2 (the content repeats) or /2; guarded so a dragged slider does not double it again and again
     if (st_.loopSamples <= 0 || nowMs_ - lenAt_ < 300) return;
     lenAt_ = nowMs_ ? nowMs_ : 1;
+    const double L = st_.loopSamples;
+    replayAllOff();
+    for (auto& v : fmLoop_) {   // the notes follow: x2 repeats them, /2 keeps the first half
+        if (dbl) { const size_t n = v.size(); for (size_t i = 0; i < n; i++) { auto e = v[i]; e.pos += L; v.push_back(e); } }
+        else v.erase(std::remove_if(v.begin(), v.end(), [L](const NoteEv& e) { return e.pos >= L / 2; }), v.end());
+    }
     if (dbl) { s_.loopDouble(); say("LOOP DOUBLED"); } else { s_.loopHalve(); say("LOOP HALVED"); }
 }
 void SamplerApp::loopSave() {
@@ -364,10 +390,12 @@ void SamplerApp::loopSave() {
 void SamplerApp::loopClearTrack() {
     if (!st_.track_has_clip[track_]) { say("NO LOOP ON THIS TRACK"); return; }
     s_.clipClear(track_);
+    replayAllOff(); fmLoop_[track_].clear();
     say("LOOP OF TRACK " + std::to_string(track_ + 1) + " CLEARED");
 }
 void SamplerApp::loopClear() {   // PROJECT menu: every loop of every track, so the looper is clean again
     s_.clipClearAll();
+    replayAllOff(); for (auto& v : fmLoop_) v.clear();
     say("ALL LOOPS CLEARED");
 }
 void SamplerApp::micSample() {
@@ -416,29 +444,101 @@ std::vector<float> SamplerApp::peaks(int t, int bins) {
 }
 
 // ---- input ----
-void SamplerApp::extNote(int note, int vel, bool down) {   // no octave shift, no chords: the keyboard has its own; KIT pads stay note - 60
+void SamplerApp::extNote(int note, int vel, bool down, int source) {   // no octave shift, no chords: the keyboard has its own; KIT pads stay note - 60
     if (note < 0 || note > 127) return;
     const bool on = down && vel > 0;
-    if (on && !extSampler_) return;                        // sampler off: the FM-1 plays alone
+    (void)source;
+    fmRecord(note, on ? std::clamp(vel, 1, 127) : 0);
+    if (on && !extSampler_) { if (st_.freeArmed) s_.triggerTake(); return; }   // sampler off: the FM-1 plays alone (an armed take still starts)
     if (!on && !extHeld_[note]) return;                    // a release of a note that never sounded here (sampler was off)
     extHeld_[note] = on;
     playNote(note, on, std::clamp(vel, 1, 127));
 }
 void SamplerApp::extSeen(int source, int channel) { if (source == 1 && channel >= 0 && channel < 16) fm1Seen_ = channel; }
-void SamplerApp::programChange(int ch, int voice) {   // voice 1..128 -> Program Change 0..127; voice 0 = not set from here
-    if (voice < 1 || voice > 128 || ch < 0 || ch > 15) return;
-    linkOut_.push_back((uint8_t)(0xc0 | ch)); linkOut_.push_back((uint8_t)(voice - 1));
-    say(fmt("FM-1 CH %.0f: VOICE ", ch + 1) + fmt("%03.0f", voice));
+void SamplerApp::linkSet(int kind, int ch, int value) {   // kept until the knob rests (a drag would send one per touch event)
+    if (ch < 0 || ch > 15) return;
+    if (kind == 0 && (value < 1 || value > 128)) return;
+    linkPending_[kind << 8 | ch] = value; linkDirtyAt_ = nowMs_ ? nowMs_ : 1;
+}
+void SamplerApp::linkFlush() {
+    for (auto& [key, v] : linkPending_) {
+        const int kind = key >> 8, ch = key & 15;
+        if (kind == 0) { out(0, (uint8_t)(0xc0 | ch), (uint8_t)(v - 1)); say(fmt("FM-1 CH %.0f: ", ch + 1) + fmt("%03.0f ", v) + kFm1Voice[v - 1]); }
+        else out(0, (uint8_t)(0xb0 | ch), kind == 1 ? 11 : 7, std::clamp(v, 0, 127));
+    }
+    linkPending_.clear(); linkDirtyAt_ = 0;
+}
+void SamplerApp::linkResync() {
+    linkPending_.clear();
+    auto vol = [](float v) { return (int)std::lround(std::max(0.f, v) * 127); };
+    if (link_.xkeyVoice) linkSet(0, link_.xkeyCh, link_.xkeyVoice);
+    if (link_.fm1Voice) linkSet(0, fm1Channel(), link_.fm1Voice);
+    if (link_.loopVoice) linkSet(0, link_.loopCh, link_.loopVoice);
+    if (link_.xkeyVol >= 0) linkSet(1, link_.xkeyCh, vol(link_.xkeyVol));
+    if (link_.fm1Vol >= 0) linkSet(1, fm1Channel(), vol(link_.fm1Vol));
+    if (link_.loopVol >= 0) linkSet(1, link_.loopCh, vol(link_.loopVol));
+    if (link_.master >= 0) linkSet(2, fm1Channel(), vol(link_.master));
+    linkFlush();
 }
 void SamplerApp::loadLink() {
     FILE* f = fopen((s_.dataDir() + "/fm1_link").c_str(), "r");
     if (!f) return;
-    Link l; if (fscanf(f, "%d %d %d %d", &l.xkeyCh, &l.xkeyVoice, &l.fm1Ch, &l.fm1Voice) == 4) link_ = l;
+    Link l; char v[4] = {};
+    if (fscanf(f, "%3s %d %d %d %d %d %d %d %f %f %f %f", v, &l.xkeyCh, &l.xkeyVoice, &l.fm1Ch, &l.fm1Voice, &l.loopMode, &l.loopCh, &l.loopVoice,
+               &l.xkeyVol, &l.fm1Vol, &l.master, &l.loopVol) == 12 && std::string(v) == "v2") link_ = l;   // an older file: the defaults (Xkey on CH 2)
     fclose(f);
 }
 void SamplerApp::saveLink() {
     FILE* f = fopen((s_.dataDir() + "/fm1_link").c_str(), "w");
-    if (f) { fprintf(f, "%d %d %d %d\n", link_.xkeyCh, link_.xkeyVoice, link_.fm1Ch, link_.fm1Voice); fclose(f); }
+    if (f) { fprintf(f, "v2 %d %d %d %d %d %d %d %.3f %.3f %.3f %.3f\n", link_.xkeyCh, link_.xkeyVoice, link_.fm1Ch, link_.fm1Voice, link_.loopMode, link_.loopCh,
+                     link_.loopVoice, link_.xkeyVol, link_.fm1Vol, link_.master, link_.loopVol); fclose(f); }
+}
+// ---- FM LOOP notes ----
+void SamplerApp::fmRecord(int note, int vel) {   // a note that reached the FM-1 (Xkey pass-through or its own keys): kept if a loop records now
+    if (link_.loopMode != 1) return;
+    const auto s = s_.status();                    // fresh: the tape position of this very note
+    const int t = track_;
+    const bool armedStart = s.freeArmed && vel > 0, rec = s.freeRecording || s.track_clip_rec[t];
+    if (!rec && !armedStart) return;
+    if (vel == 0 && !recOpen_[t][note]) return;
+    double pos = armedStart ? 0.0 : s.pos;
+    if (!s.freeRecording && !armedStart && s.loopSamples > 0) pos = std::fmod(pos, s.loopSamples);
+    fmLoop_[t].push_back({pos, (uint8_t)note, (uint8_t)vel});
+    recOpen_[t][note] = vel > 0;
+}
+void SamplerApp::replayAllOff() {
+    for (int n = 0; n < 128; n++) if (replayOn_[n]) { replayOn_[n] = false; out(0, (uint8_t)(0x80 | link_.loopCh), (uint8_t)n, 0); }
+    replayTo_ = -1;
+}
+void SamplerApp::replayTick() {
+    const double L = st_.loopSamples, sr = SAMPLERATE;
+    // a recording ended (free take or overdub): notes still held get their release there, a free take drops what lies past the loop
+    for (int t = 0; t < kTracks; t++) {
+        const bool rec = st_.track_clip_rec[t] || (st_.freeRecording && t == track_);
+        if (wasRec_[t] && !rec && L > 0) {
+            const double endPos = std::max(0.0, std::min(L - 1, wasFree_ ? L - 1 : std::fmod(st_.pos, L)));
+            auto& v = fmLoop_[t];
+            v.erase(std::remove_if(v.begin(), v.end(), [L](const NoteEv& e) { return e.pos >= L; }), v.end());
+            for (int n = 0; n < 128; n++) if (recOpen_[t][n]) { recOpen_[t][n] = false; v.push_back({endPos, (uint8_t)n, 0}); }
+        }
+        wasRec_[t] = rec;
+    }
+    wasFree_ = st_.freeRecording;
+    if (link_.loopMode != 1 || !st_.playing || L <= 0 || st_.freeRecording) { if (replayTo_ >= 0) replayAllOff(); return; }
+    const double cur = std::fmod(st_.pos, L), look = std::min(0.12 * sr, L / 4);
+    auto rel = [L, cur](double p) { double r = std::fmod(p - cur, L); return r < 0 ? r + L : r; };
+    double ahead = replayTo_ < 0 ? 0.0 : rel(replayTo_);
+    if (ahead > 2.5 * look) { replayAllOff(); ahead = 0; }   // the tape jumped (seek, scrub, /2) or the tick fell behind: start again from here
+    const uint8_t ch = (uint8_t)link_.loopCh;
+    for (int t = 0; t < kTracks; t++) for (const auto& e : fmLoop_[t]) {
+        const double r = rel(e.pos);
+        if (r <= ahead && !(ahead == 0 && r == 0)) continue;
+        if (r > look) continue;
+        if (e.vel && recOpen_[t][e.note]) continue;   // the take that records it is still open
+        out((uint32_t)(r / sr * 1e6), (uint8_t)((e.vel ? 0x90 : 0x80) | ch), e.note, e.vel);
+        replayOn_[e.note] = e.vel > 0;
+    }
+    replayTo_ = std::fmod(cur + look, L);
 }
 void SamplerApp::setExtSampler(bool on) {
     if (on == extSampler_) return;
@@ -514,6 +614,8 @@ void SamplerApp::tick(uint32_t now) {
     if (fwDirty_) { fwDirty_ = false; sysex(6, {7, (uint8_t)scale_.root, (uint8_t)(scale_.octave + 3), (uint8_t)scale_.mode}, true); }
     if (repaintAt_ && now >= repaintAt_) { repaintAt_ = repaintAt_ + 2500 < now + 2500 && repaintCount_++ < 1 ? now + 2500 : 0; needClear_ = true; }
     st_ = s_.status();
+    if (linkDirtyAt_ && now - linkDirtyAt_ >= 150) linkFlush();   // a link knob rested: send its program change / volume
+    replayTick();
     loopAny_ = false;
     for (int t = 0; t < kTracks; t++) loopAny_ |= st_.track_has_clip[t];
     if (now - lastLoss_ > 4000 && now - lastRaise_ > 2000 && gap_ > 16) { gap_ = std::max<uint32_t>(16, gap_ * 9 / 10); lastRaise_ = now; }

@@ -50,3 +50,23 @@ the official V16 synth engine playing).
   shows the 10 sampler pages only. Settings live in `<data dir>/fm1_link`.
 - Page swipe moved to the top right on request; touch-down / up on the notches row is a tap (no separate notch tap targets, which
   would swallow swipes that start on them).
+
+## 2026-12-16: three FM-1 parts, named voices, FM LOOP notes (v0.43-tape)
+
+- **Parts.** XKEY, FM-1 keys and FM LOOP each have a channel, a voice (Program Change) and a volume (CC11, which V16 applies to the
+  Voices on that channel; CC7 is master). The loop gets its own channel so changing its voice does not change live playing.
+- **Send on rest.** `choice()` applies on every touch event; link messages wait in `linkPending_` (latest value per kind and channel)
+  and go out 150 ms after the last change. `linkResync()` resends everything set here on each Bluetooth connect, since the FM-1
+  forgets nothing but the app cannot read its state.
+- **Voice names.** The V16 package carries no sound bank (entries: flash, loader, config only), so the update kept the V15 factory
+  bank on the device; the names are that bank's DX7 names (`engine/app/Fm1Voices.h`, generated). A preset the owner saves over a slot
+  keeps its number only.
+- **FM LOOP NOTES = live re-voicing, not audio re-render.** The FM-1's audio cannot reach the phone over Bluetooth (MIDI only) and the
+  USB port holds the Xkey, so "re-record in the new preset" is done by replaying the recorded notes to the FM-1 every pass. Rendering
+  the FM-1 into the loop as audio would need its USB audio (V16 has USB recording) through a hub: a follow-up.
+- **Timing.** Notes are stamped with the Session's tape position at arrival (`status().pos`, published per audio block), not tick
+  time. The 30 Hz tick schedules the next ~120 ms (at most a quarter loop) with delays; a Java `DelayQueue` thread sends each on time.
+  A jump of the tape (seek, scrub, /2, a late tick) sends note-offs and restarts from the playhead. Loop speed ≠ 1 is not followed
+  (events are placed on the transport position).
+- **Recording edges.** Notes held when a take or overdub ends get their release there; a free take drops events past the loop end.
+  With the sampler off, an armed take is started by `Session::triggerTake()`, since the take otherwise waits for a sampler note.

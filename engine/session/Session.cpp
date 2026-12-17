@@ -559,6 +559,7 @@ void Session::setDelay(float sec, float fb) { d->post([=] { d->delay.setTime(sec
 void Session::setRetLevel(int w, float v) { d->post([=] { d->ret[w & 1] = clampf(v, 0.f, 1.5f); }); }
 
 // ---- looper ----
+void Session::triggerTake() { d->post([=] { if (d->freeArmed) { d->freeArmed = false; d->a_freeArmed = false; d->freeRec = true; d->playing = true; d->pos = 0; } }); }
 void Session::freeRecord(int t, bool on) { if (t >= 0 && t < kTracks) d->post([=] { if (on) d->freeStart(t); else d->freeStop(); }); }
 void Session::clipRecord(int t, bool on) { if (t >= 0 && t < kTracks) d->post([=] { d->tracks[(size_t)t]->clipRec = on; }); }
 void Session::clipClear(int t) {

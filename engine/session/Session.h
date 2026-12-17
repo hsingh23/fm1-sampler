@@ -79,6 +79,7 @@ public:
     void setRetLevel(int which, float v); // reverb / delay return gain (the effects run 100 % wet)
 
     // ---- looper ----
+    void triggerTake();                   // an armed free take starts now (a note that only goes to the FM-1, the sampler is off)
     void freeRecord(int track, bool on);  // on: arm and wait for the first sound or note; the take defines the loop; off: end the take (or cancel while waiting)
     void clipRecord(int track, bool on);  // overdub on a track while the loop plays
     void clipClear(int track);

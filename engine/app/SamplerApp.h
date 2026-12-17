@@ -14,6 +14,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <map>
 
 struct SurfaceCell { std::string text; uint16_t fg = 0, bg = 0; bool known = false; };
 
@@ -22,7 +23,7 @@ public:
     using Send = std::function<void(const uint8_t*, size_t)>;
     static constexpr int kTracks = 8;
     enum Button { OCT_DOWN, OCT_UP, FX, SEL, ENV, LFO, EDIT, GLO, HOME, SAVE, ARP, SEQ, PLAY, REC };
-    enum Page { P_HOME, P_FX, P_ENV, P_LFO, P_ARP, P_SEQ, P_MIX, P_KEY, P_SAVE, P_LEN, P_LINK, kPages };   // P_LINK: the FM-1 on stock firmware (channels, voices)
+    enum Page { P_HOME, P_FX, P_ENV, P_LFO, P_ARP, P_SEQ, P_MIX, P_KEY, P_SAVE, P_LEN, P_LINK, P_XKEY, P_FLOOP, kPages };   // P_XKEY / P_LINK (FM-1) / P_FLOOP: the FM-1 on stock firmware over Bluetooth
     struct Knob {
         std::string name, value;
         float norm = 0;
@@ -37,17 +38,23 @@ public:
     SamplerApp(Session& s, Send send);
 
     void onMidi(const uint8_t* msg, size_t n);
-    void extNote(int note, int vel, bool down);   // another keyboard (Xkey, FM-1 on stock firmware over Bluetooth): the note as sent, with its velocity, on the selected track
+    void extNote(int note, int vel, bool down, int source = 0);   // another keyboard (0 = USB / Xkey, 1 = FM-1 over Bluetooth): the note as sent, with its velocity, on the selected track
     // Sampler on/off for the other keyboards: off = their notes only go to the FM-1 (pass-through), the sampler stays silent. Loops keep playing.
     void setExtSampler(bool on);
     bool extSampler() const { return extSampler_; }
-    // The FM-1 on its stock firmware over Bluetooth (page FM-1). Channels 0..15. The Xkey's pass-through goes out on xkeyChannel();
-    // a voice knob sends a Program Change (preset 1..128) on that channel. fm1Channel(): the setting, or with AUTO the channel the
-    // FM-1's own keys were last heard on (extSeen).
+    // The FM-1 on its stock firmware over Bluetooth (pages XKEY, FM-1, FM LOOP). Channels 0..15. The Xkey's pass-through goes out on
+    // xkeyChannel(); a VOICE knob sends a Program Change (preset 1..128) on its part's channel, a VOLUME knob CC11 (V16: per channel),
+    // MASTER CC7; all sent when the knob rests. fm1Channel(): the setting, or with AUTO the channel the FM-1's keys were last heard on.
+    // FM LOOP mode NOTES: what is played while a loop records is also kept as notes (tape position) and replayed to the FM-1 on the loop
+    // channel every pass, so LOOP VOICE re-voices the recording.
     int xkeyChannel() const { return link_.xkeyCh; }
     int fm1Channel() const { return link_.fm1Ch > 0 ? link_.fm1Ch - 1 : fm1Seen_; }
+    int loopChannel() const { return link_.loopCh; }
+    int fmLoopEvents(int t) const { return t >= 0 && t < kTracks ? (int)fmLoop_[t].size() : 0; }
     void extSeen(int source, int channel);       // source 1 = the FM-1 over Bluetooth: a note on arrived on this channel
-    std::vector<uint8_t> takeLinkOut() { std::vector<uint8_t> o; o.swap(linkOut_); return o; }   // MIDI for the Bluetooth FM-1
+    void linkResync();                           // the Bluetooth FM-1 (re)connected: send every voice / volume that was set here
+    struct Timed { uint32_t delayUs; uint8_t len, b[3]; };   // MIDI for the Bluetooth FM-1, to be sent delayUs from now
+    std::vector<Timed> takeLinkOut() { std::vector<Timed> o; o.swap(linkOut_); return o; }
     void onSysex(const uint8_t* msg, size_t n);
     void tick(uint32_t nowMs);                    // ~30 Hz
 
@@ -179,9 +186,22 @@ private:
     int heldNote_[128];
     int keyNotes_[128][3] = {}; int keyCount_[128] = {};
     bool extSampler_ = true; bool extHeld_[128] = {};   // notes of the other keyboards that sound now
-    struct Link { int xkeyCh = 2, xkeyVoice = 0, fm1Ch = 0, fm1Voice = 0; } link_;   // voice 0 = not set from here; fm1Ch 0 = AUTO
-    int fm1Seen_ = 0; std::vector<uint8_t> linkOut_;
-    void loadLink(); void saveLink(); void programChange(int ch, int voice);
+    struct Link {   // voice 0 = not set from here; fm1Ch 0 = AUTO; volumes 0..1 (127 = 1), < 0 = not set from here
+        int xkeyCh = 1, xkeyVoice = 0, fm1Ch = 0, fm1Voice = 0, loopMode = 0, loopCh = 2, loopVoice = 0;
+        float xkeyVol = -1, fm1Vol = -1, master = -1, loopVol = -1;
+    } link_;
+    int fm1Seen_ = 0; std::vector<Timed> linkOut_;
+    std::map<int, int> linkPending_; uint32_t linkDirtyAt_ = 0;   // (kind << 8 | channel) -> value, sent once the knob rests
+    void loadLink(); void saveLink(); void linkSet(int kind /*0 program 1 CC11 2 CC7*/, int ch, int value); void linkFlush();
+    void out(uint32_t delayUs, uint8_t a, uint8_t b, int c = -1) { Timed t{delayUs, (uint8_t)(c < 0 ? 2 : 3), {a, b, (uint8_t)std::max(0, c)}}; linkOut_.push_back(t); }
+    // FM LOOP notes: per track, tape positions in samples; replayed ~120 ms ahead with timestamps
+    struct NoteEv { double pos; uint8_t note, vel; };
+    std::vector<NoteEv> fmLoop_[kTracks];
+    bool recOpen_[kTracks][128] = {}, replayOn_[128] = {}, wasRec_[kTracks] = {}, wasFree_ = false;
+    double replayTo_ = -1;
+    void fmRecord(int note, int vel);
+    void replayTick();
+    void replayAllOff();
     bool fwDirty_ = true; uint32_t lenAt_ = 0;
     uint32_t held_ = 0;
     ScaleState scale_;
