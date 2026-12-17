@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39-tape (2026-12-16)
+- The app is called Tape, with its own icon: the deck's tape loop (big and small wheel, orange splice) as an adaptive icon, with a
+  monochrome layer for themed icons.
+
 ## 0.38-xkey (2026-12-16)
 - USB MIDI keyboards (e.g. CME Xkey 37) play the selected track, with velocity.
 - The app connects to the FM-1 over Bluetooth MIDI itself (asks for the Nearby devices permission) and passes the keyboard's notes,
